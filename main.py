@@ -1,66 +1,56 @@
 from fastapi import FastAPI, HTTPException
-from datetime import datetime, timezone
 import httpx
 
-app = FastAPI(
-    title="SMC Futures Scanner",
-    description="Scanner Futures MEXC - données réelles",
-    version="1.1.0"
-)
+app = FastAPI(title="SMC Futures Scanner")
 
-MEXC_API = "https://api.mexc.com"
+MEXC = "https://api.mexc.com"
 
 
 @app.get("/")
 def home():
     return {
         "status": "online",
-        "name": "SMC Futures Scanner",
-        "version": "1.1.0",
-        "message": "Backend opérationnel - MEXC connecté"
+        "scanner": "SMC Futures Scanner"
     }
 
 
 @app.get("/health")
 def health():
-    return {
-        "status": "healthy",
-        "timestamp": datetime.now(timezone.utc).isoformat()
-    }
+    return {"status": "healthy"}
 
 
 @app.get("/mexc/contracts")
-async def get_contracts():
-
-    url = f"{MEXC_API}/api/v1/contract/detail"
-
+async def contracts():
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.get(url)
-            response.raise_for_status()
-            data = response.json()
+            r = await client.get(
+                f"{MEXC}/api/v1/contract/detail"
+            )
 
-        contracts = data.get("data", [])
+        r.raise_for_status()
+        data = r.json()
 
-        usdt_contracts = [
-            {
-                "symbol": contract.get("symbol"),
-                "display_name": contract.get("displayName"),
-                "state": contract.get("state"),
-                "price_scale": contract.get("priceScale")
-            }
-            for contract in contracts
-            if contract.get("symbol", "").endswith("_USDT")
-        ]
+        contracts = []
+
+        for c in data.get("data", []):
+            symbol = c.get("symbol", "")
+
+            if symbol.endswith("_USDT"):
+                contracts.append({
+                    "symbol": symbol,
+                    "state": c.get("state"),
+                    "priceScale": c.get("priceScale"),
+                    "volScale": c.get("volScale")
+                })
 
         return {
             "status": "success",
-            "total_contracts": len(usdt_contracts),
-            "contracts": usdt_contracts
+            "count": len(contracts),
+            "contracts": contracts
         }
 
     except Exception as e:
         raise HTTPException(
             status_code=500,
-            detail=f"Erreur lors de la récupération des données MEXC : {str(e)}"
-        )
+            detail=str(e)
+    )
